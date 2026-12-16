@@ -45,6 +45,10 @@ const PhoneSession = (() => {
       /** Case Queue Holding: the queue summary, and one case's draft. Resolve with the Mac's reply, or null. */
       cases: (fresh = false) => ask({ type: 'cases.list', fresh }),
       caseItem: (id) => ask({ type: 'cases.get', caseId: id }),
+      /** Approves a message: the text as confirmed, how many confirmations were asked, and the time of the list it came from. */
+      send: (id, text, taps, stateTs) => ask({ type: 'cases.send', caseId: id, text, taps, stateTs }),
+      sendStatus: (id) => ask({ type: 'cases.status', caseId: id }),
+      cancel: (id) => ask({ type: 'cases.cancel', caseId: id }),
     };
   }
 

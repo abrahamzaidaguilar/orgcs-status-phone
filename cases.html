@@ -20,6 +20,9 @@
   button { font:inherit; padding:10px 14px; border:0; border-radius:10px; background:var(--card); color:var(--fg); }
   .item { display:block; width:100%; text-align:left; margin-bottom:8px; padding:12px 14px; border-radius:12px; }
   .item b { display:block; } .tag { font-size:12px; color:var(--bad); }
+  textarea { width:100%; font:inherit; border:0; border-radius:12px; padding:14px; background:var(--card); color:var(--fg); }
+  button.primary { background:var(--accent); color:#fff; }
+  #sendBar, #confirm, #after { margin-top:12px; display:flex; gap:10px; flex-wrap:wrap; } #confirm p { width:100%; margin:0; }
   pre { white-space:pre-wrap; word-wrap:break-word; background:var(--card); border-radius:12px; padding:14px; font:inherit; }
   .msg { min-height:24px; margin-top:14px; color:var(--muted); } .msg.error { color:var(--bad); }
   [hidden] { display:none !important; }
@@ -34,8 +37,18 @@
   <section id="detailView" hidden>
     <button type="button" id="back">Back</button>
     <h2 id="dTitle"></h2><div class="muted" id="dMeta"></div>
+    <textarea id="dEdit" rows="12" aria-label="Message" hidden></textarea>
     <pre id="dText"></pre>
-    <p class="muted">Read only. Send it from your Mac.</p>
+    <div id="sendBar" hidden>
+      <button type="button" id="send" class="primary">Send</button>
+    </div>
+    <div id="confirm" hidden>
+      <p id="confirmText"></p>
+      <button type="button" id="confirmYes" class="primary">Yes, send</button>
+      <button type="button" id="confirmNo">Cancel</button>
+    </div>
+    <div id="after" hidden><button type="button" id="cancelQueued">Cancel (still waiting)</button></div>
+    <p class="muted" id="note"></p>
   </section>
   <div class="msg" id="msg" role="status"></div>
 </main>
