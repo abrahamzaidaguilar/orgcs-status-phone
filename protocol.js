@@ -6,8 +6,14 @@
 // message key. A message is AES-GCM encrypted; what it is bound to (channel and direction) is authenticated, so one
 // sent by the Mac can't be played back to the Mac, and nobody without the secret can make one that opens. A message
 // also carries a time and a random id, so an old one or a repeat is refused.
+//
+// Each app that talks to a phone (OrgCS Status, Case Queue Holding) has its own secret and derives its own channel and key
+// under its own name, so a link for one can never open the other's channel. The same file is loaded by the extensions and
+// by the phone page (a test keeps the copies identical).
 const Protocol = (() => {
   const VERSION = 1;
+  const DEFAULT_APP = 'orgcs-status';
+  const APPS = { 'orgcs-status': 'os1.', 'case-queue': 'cq1.' };       // app -> channel prefix
   const SKEW_MS = 5 * 60 * 1000;
   const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -20,18 +26,19 @@ const Protocol = (() => {
 
   const newSecret = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
 
-  async function hkdf(secretBytes, label, bits) {
+  async function hkdf(secretBytes, label, bits, app) {
     const base = await crypto.subtle.importKey('raw', secretBytes, 'HKDF', false, ['deriveBits']);
     return new Uint8Array(await crypto.subtle.deriveBits(
-      { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('orgcs-status-v1'), info: enc.encode(label) }, base, bits));
+      { name: 'HKDF', hash: 'SHA-256', salt: enc.encode(`${app}-v1`), info: enc.encode(label) }, base, bits));
   }
 
-  /** The channel and key for a secret. The channel name reveals nothing about the secret. */
-  async function derive(secret) {
+  /** The channel and key for a secret, for one app. The channel name reveals nothing about the secret. */
+  async function derive(secret, app = DEFAULT_APP) {
+    if (!Object.hasOwn(APPS, app)) throw new Error('Unknown app.');
     const bytes = fromB64u(secret);
     if (bytes.length !== 32) throw new Error('The link secret is not valid.');
-    const channel = 'os1.' + hex((await hkdf(bytes, 'channel', 128)));
-    const key = await crypto.subtle.importKey('raw', await hkdf(bytes, 'message-key', 256), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    const channel = APPS[app] + hex((await hkdf(bytes, 'channel', 128, app)));
+    const key = await crypto.subtle.importKey('raw', await hkdf(bytes, 'message-key', 256, app), 'AES-GCM', false, ['encrypt', 'decrypt']);
     return { channel, key };
   }
 
@@ -71,8 +78,9 @@ const Protocol = (() => {
   }
 
   /** The link to open on the phone. The secret is in the fragment, so no server ever receives it. */
-  function link({ page, secret, relay, name }) {
+  function link({ page, secret, relay, name, app = DEFAULT_APP }) {
     const params = new URLSearchParams({ v: String(VERSION), k: secret, r: relay });
+    if (app !== DEFAULT_APP) params.set('a', app);
     if (name) params.set('n', name);
     return `${page}#${params}`;
   }
@@ -80,12 +88,12 @@ const Protocol = (() => {
   /** What a fragment (`location.hash`) carries, or null when it isn't a link. */
   function parseLink(fragment) {
     const params = new URLSearchParams(String(fragment || '').replace(/^#/, ''));
-    const secret = params.get('k'), relay = params.get('r');
-    if (params.get('v') !== String(VERSION) || !secret || !relay) return null;
+    const secret = params.get('k'), relay = params.get('r'), app = params.get('a') || DEFAULT_APP;
+    if (params.get('v') !== String(VERSION) || !secret || !relay || !Object.hasOwn(APPS, app)) return null;
     try { if (fromB64u(secret).length !== 32) return null; } catch { return null; }
     if (!/^wss?:\/\/[A-Za-z0-9.\-]+(:\d+)?(\/[A-Za-z0-9._~\-\/]*)?$/.test(relay)) return null;
-    return { secret, relay, name: (params.get('n') || '').slice(0, 32) };
+    return { secret, relay, name: (params.get('n') || '').slice(0, 32), app };
   }
 
-  return { VERSION, SKEW_MS, newSecret, derive, seal, sealWithId, open, link, parseLink, b64u, fromB64u };
+  return { VERSION, DEFAULT_APP, APPS, SKEW_MS, newSecret, derive, seal, sealWithId, open, link, parseLink, b64u, fromB64u };
 })();

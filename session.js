@@ -5,7 +5,7 @@ const PhoneSession = (() => {
 
   /** `link` is what Protocol.parseLink returned: { secret, relay, name }. */
   async function create(link, { onState = () => {}, onConnection = () => {} } = {}) {
-    const session = await Protocol.derive(link.secret);
+    const session = await Protocol.derive(link.secret, link.app);
     const seen = new Map();
     const pending = new Map();        // message id -> resolve
     let last = null;
@@ -18,6 +18,7 @@ const PhoneSession = (() => {
         const message = await Protocol.open(session, 'm2p', text, { seen });
         if (!message) return;
         if (message.type === 'state') { last = message; onState(message); }
+        if (message.type === 'cases.state') { last = message; onState(message); }
         if (message.inReplyTo && pending.has(message.inReplyTo)) { pending.get(message.inReplyTo)(message); pending.delete(message.inReplyTo); }
       },
     });
@@ -41,6 +42,9 @@ const PhoneSession = (() => {
       list: () => ask({ type: 'list' }),
       /** Asks the Mac to switch. Resolves with the 'result' message, or null if it didn't answer. */
       set: (status) => ask({ type: 'set', status }),
+      /** Case Queue Holding: the queue summary, and one case's draft. Resolve with the Mac's reply, or null. */
+      cases: (fresh = false) => ask({ type: 'cases.list', fresh }),
+      caseItem: (id) => ask({ type: 'cases.get', caseId: id }),
     };
   }
 
