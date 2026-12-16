@@ -19,10 +19,10 @@
   const KINDS = [['holding', 'Holding'], ['first-contact', 'First contact'], ['closure', 'Closure']];
   const show = (detail) => { $('listView').hidden = detail; $('detailView').hidden = !detail; };
   let stateAt = 0, current = null, pollTimer = 0;
-  const KIND_NAME = { holding: 'holding', 'first-contact': 'first-contact', closure: 'closure' };
+  const KIND_NAME = { holding: 'holding', 'first-contact': 'first-contact', closure: 'closure', followup: 'follow-up' };
   const stopPoll = () => { clearTimeout(pollTimer); pollTimer = 0; };
   const hideSend = () => { $('sendBar').hidden = true; $('confirm').hidden = true; $('after').hidden = true; $('dEdit').hidden = true; };
-  const clearDetail = () => { stopPoll(); hideSend(); current = null; $('dTitle').textContent = ''; $('dMeta').textContent = ''; $('dText').textContent = ''; $('dEdit').value = ''; $('note').textContent = ''; };
+  const clearDetail = () => { stopPoll(); hideSend(); $('brief').hidden = true; $('bCust').textContent = ''; $('bOurs').textContent = ''; $('facts').textContent = ''; $('kinds').replaceChildren(); $('dText').hidden = false; current = null; $('dTitle').textContent = ''; $('dMeta').textContent = ''; $('dText').textContent = ''; $('dEdit').value = ''; $('note').textContent = ''; };
 
   function drawList(state) {
     const list = $('list'); list.replaceChildren();
@@ -56,6 +56,66 @@
     if (state.ok === false) { say(state.message || 'It did not work.', true); return; }
     stateAt = state.at || 0;
     say(''); drawList(state);
+  }
+
+  // ---- all my open cases, and opening one ----------------------------------------------------------------
+  let tab = 'due', allOffset = 0;
+  const setTab = (t) => { tab = t; $('list').hidden = t !== 'due'; $('allList').hidden = t !== 'all'; $('more').hidden = t !== 'all' || !allMore; $('tabDue').className = t === 'due' ? 'primary' : ''; $('tabAll').className = t === 'all' ? 'primary' : ''; };
+  let allMore = false;
+  function drawAll(page, append) {
+    const box = $('allList'); if (!append) box.replaceChildren();
+    if (!page.items.length && !append) { const p = document.createElement('p'); p.textContent = 'You have no open cases.'; box.append(p); }
+    for (const c of page.items) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'item';
+      const n = document.createElement('b'); n.textContent = `${c.number}${c.name ? ' · ' + c.name : ''}`;
+      const s = document.createElement('span'); s.className = 'muted'; s.textContent = c.subject;
+      const m = document.createElement('div'); m.className = 'muted';
+      m.textContent = [c.status, c.sev && 'Sev ' + c.sev, c.who === 'customer' ? 'Customer wrote last' : c.who === 'us' ? 'We wrote last' : 'No emails', c.days != null && (c.days === 0 ? 'today' : c.days + ' d ago')].filter(Boolean).join(' · ');
+      b.append(n, s, m); b.addEventListener('click', () => openFull(c.id)); box.append(b);
+    }
+    allMore = page.more; allOffset = page.offset + page.items.length; $('more').hidden = tab !== 'all' || !allMore;
+  }
+  async function loadAll(more = false, fresh = false) {
+    say('Reading…');
+    const page = await session.all(more ? allOffset : 0, fresh);
+    if (!page) { say('Your Mac did not answer. Is the browser open on an OrgCS page?', true); return; }
+    if (page.ok === false) { say(page.message || 'It did not work.', true); return; }
+    say(''); drawAll(page, more);
+  }
+
+  const KIND_LABEL = { holding: 'Holding', 'first-contact': 'First contact' };
+  async function openFull(id) {
+    show(true); clearDetail(); say('Reading the case…');
+    const b = await session.openCase(id);
+    if (!b) { say('Your Mac did not answer.', true); show(false); return; }
+    if (!b.ok) { say(b.message || 'Not available.', true); show(false); return; }
+    say('');
+    $('dTitle').textContent = `${b.number} · ${b.subject}`;
+    $('dMeta').textContent = [b.name, b.to && 'to ' + b.to, b.status, b.facts.severity && 'Sev ' + b.facts.severity, b.lang === 'es' ? 'Spanish' : 'English'].filter(Boolean).join(' · ');
+    const f = b.facts;
+    $('facts').textContent = [f.whoLast === 'customer' ? 'The customer wrote last' : f.whoLast === 'us' ? 'We wrote last' : 'No emails yet', f.daysSinceCustomer != null && `customer ${f.daysSinceCustomer} d ago`, f.daysSinceUs != null && `us ${f.daysSinceUs} d ago`, f.escalated && 'Escalated'].filter(Boolean).join(' · ');
+    $('bCust').textContent = b.lastCustomer ? (b.lastCustomer.subject ? b.lastCustomer.subject + '\n\n' : '') + b.lastCustomer.text : 'The customer has not written.';
+    $('bOurs').textContent = b.lastOurs ? (b.lastOurs.subject ? b.lastOurs.subject + '\n\n' : '') + b.lastOurs.text : 'We have not written yet.';
+    $('brief').hidden = false;
+    current = { caseId: b.caseId, number: b.number, to: b.to, canSend: b.canSend, opened: true, stateTs: b.stateTs, kind: '', taps: 2, tapsMap: b.taps, drafts: b.drafts };
+    const box = $('kinds');
+    for (const k of b.kinds) {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.dataset.kind = k;
+      btn.textContent = k === 'followup' ? (b.followMode === 'ack' ? 'Follow-up (acknowledge)' : 'Follow-up (nudge)') : KIND_LABEL[k] || k;
+      btn.addEventListener('click', () => pickKind(k)); box.append(btn);
+    }
+    if (!b.kinds.length) { $('note').textContent = 'No message fits this case’s status right now.'; return; }
+    pickKind(b.suggested || b.kinds[0]);
+    const known = await session.sendStatus(id);
+    if (known && known.state && known.state !== 'none') showStatus(known);
+  }
+  function pickKind(k) {
+    if (!current || !current.opened) return;
+    current.kind = k; current.taps = current.tapsMap[k] || 2;
+    for (const btn of $('kinds').children) { if (btn.dataset.kind === k) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current'); }
+    const text = current.drafts[k] || '';
+    if (current.canSend) { $('dEdit').value = text; $('dEdit').hidden = false; $('dText').hidden = true; $('sendBar').hidden = false; $('note').textContent = 'Edit the message if you want. Your Mac sends it when you are not using the browser.'; }
+    else { $('dText').textContent = text; $('dText').hidden = false; $('note').textContent = 'Read only here. Send it from your Mac.'; }
   }
 
   async function open(id) {
@@ -107,7 +167,7 @@
     $('confirm').hidden = true;
     const text = $('dEdit').value.trim();
     say('Sending to your Mac…');
-    const r = await session.send(current.caseId, text, taps, stateAt);
+    const r = await session.send(current.caseId, text, taps, current.opened ? current.stateTs : stateAt, current.opened ? current.kind : undefined);
     $('dEdit').readOnly = false;
     if (!r) { say('Your Mac did not answer. Nothing was sent.', true); $('sendBar').hidden = false; return; }
     if (!r.ok) { say(r.message || 'Not accepted.', true); $('sendBar').hidden = false; return; }
@@ -119,7 +179,10 @@
   $('confirmNo').addEventListener('click', cancelConfirm);
   $('cancelQueued').addEventListener('click', async () => { if (!current) return; const r = await session.cancel(current.caseId); if (!r) say('Your Mac did not answer.', true); else showStatus(r.ok ? { state: 'cancelled' } : { state: 'sending', message: r.message }); if (r && r.ok && current.canSend) { $('sendBar').hidden = false; } });
   $('back').addEventListener('click', () => { clearDetail(); show(false); say(''); });
-  $('refresh').addEventListener('click', () => refresh(true));
+  $('refresh').addEventListener('click', () => (tab === 'all' ? loadAll(false, true) : refresh(true)));
+  $('tabDue').addEventListener('click', () => setTab('due'));
+  $('tabAll').addEventListener('click', async () => { setTab('all'); if (!$('allList').children.length) await loadAll(); });
+  $('more').addEventListener('click', () => loadAll(true));
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearDetail(); show(false); } });
 
   await session.start();

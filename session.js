@@ -46,7 +46,10 @@ const PhoneSession = (() => {
       cases: (fresh = false) => ask({ type: 'cases.list', fresh }),
       caseItem: (id) => ask({ type: 'cases.get', caseId: id }),
       /** Approves a message: the text as confirmed, how many confirmations were asked, and the time of the list it came from. */
-      send: (id, text, taps, stateTs) => ask({ type: 'cases.send', caseId: id, text, taps, stateTs }),
+      send: (id, text, taps, stateTs, kind) => ask({ type: 'cases.send', caseId: id, text, taps, stateTs, kind }),
+      /** One page of all the open cases, and the brief and drafts of one of them. */
+      all: (offset = 0, fresh = false) => ask({ type: 'cases.all', offset, fresh }),
+      openCase: (id) => ask({ type: 'cases.open', caseId: id }),
       sendStatus: (id) => ask({ type: 'cases.status', caseId: id }),
       cancel: (id) => ask({ type: 'cases.cancel', caseId: id }),
     };
